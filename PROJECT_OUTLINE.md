@@ -53,42 +53,16 @@ Notes stored in `.crumbs/` directory at any level:
 - `.crumbs/notes.json` — Note data for that directory scope
 - Git-ignored by default or optionally committed for team sharing
 
-### Directory Hierarchy
+### Path Queries
 
-Crumbs supports notes at any directory level, with inheritance from parent directories:
-
-```
-project/
-├── .crumbs/notes.json       # Project-wide notes
-├── src/
-│   ├── .crumbs/notes.json   # src-specific notes
-│   └── auth/
-│       └── .crumbs/notes.json  # auth module notes
-```
-
-When querying notes, Crumbs walks up the directory tree and aggregates:
+Query notes for any path without changing directories:
 
 ```
-crumbs list                  # Notes from current dir + all parents up to root
-crumbs list --local          # Only notes from current directory
-crumbs list --depth 1        # Current dir + immediate parent only
-crumbs list --root           # Only project root notes
+crumbs list --path src/auth       # Notes from src/auth/.crumbs/
+crumbs list --path src/auth.go    # Notes associated with src/auth.go
 ```
 
-Notes include their scope for clarity:
-
-```
-[project]     Database migrations require manual review
-[src]         All handlers must validate auth tokens  
-[src/auth]    OAuth refresh token logic is tricky - see RFC doc
-```
-
-### Scope Rules
-
-- **Project root**: Detected by `.git` directory (or explicit `.crumbs/root` marker)
-- **Inheritance**: Child directories see parent notes, not vice versa
-- **File associations**: Relative to the `.crumbs/` directory they're defined in
-- **Staleness**: Checked against the scope where the note lives
+This lets you check notes about a specific area of the codebase without getting your current directory's notes mixed in.
 
 ### Note Schema
 
@@ -137,7 +111,7 @@ crumbs context --json        # Structured for programmatic parsing
 ```
 
 The `context` command provides a consolidated view optimized for agent prompts:
-- All inherited notes from current directory to project root
+- All notes from current directory
 - Stale notes flagged
 - File associations relevant to the working directory
 - Compact format to minimize token usage
@@ -210,13 +184,10 @@ cd() {
 - [x] Non-blocking (works outside git repos)
 - [x] Staleness detection in `list` (with `--stale` filter)
 
-### Directory Hierarchy
+### Path Queries
 - [x] Current directory scope (default)
-- [ ] Walk up to project root
-- [ ] `--local` flag (current dir only)
-- [ ] `--depth N` flag
-- [ ] `--root` flag (project root only)
-- [ ] Scope labels in output (`[project]`, `[src]`, etc.)
+- [x] `--path` flag to query notes from a specific directory and its parents (excluding cwd)
+- [x] `--path` with file path resolves to parent directory
 
 ### Output Formatting
 - [x] Basic human-readable format

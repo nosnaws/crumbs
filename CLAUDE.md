@@ -37,10 +37,12 @@ Use `crumbs` for persistent notes and context. Use it to remember important info
 ### Reading Context
 At the start of a task, check for existing notes:
 ```bash
-crumbs list --json          # All notes as JSON
-crumbs list -f src/auth.go  # Filter by file
-crumbs list -t todo         # Filter by tag
-crumbs list --stale         # Show stale notes (file changed since note was created)
+crumbs list                      # All notes from current directory
+crumbs list --json               # All notes as JSON
+crumbs list -f src/auth.go       # Filter by file
+crumbs list -t todo              # Filter by tag
+crumbs list --stale              # Show stale notes (file changed since note was created)
+crumbs list --path src/auth      # Notes from src/auth and its parents (excludes cwd)
 ```
 
 ### Writing Notes

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/nosnaws/crumbs/internal/git"
 	"github.com/nosnaws/crumbs/internal/note"
@@ -18,6 +19,7 @@ var (
 	listFile    string
 	listTag     string
 	listStale   bool
+	listPath    string
 	removeYes   bool
 	editContent string
 	editFiles   []string
@@ -84,20 +86,50 @@ var addCmd = &cobra.Command{
 var listCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List notes",
+	Long: `List notes from the current directory or a specified path.
+
+Use --path to query notes from a different directory and its parents,
+excluding the current directory. This is useful for checking notes
+about a specific area of the codebase.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return fmt.Errorf("could not get working directory: %w", err)
 		}
 
-		s, err := store.New(cwd)
-		if err != nil {
-			return fmt.Errorf("could not create store: %w", err)
-		}
+		var notes []*note.Note
 
-		notes, err := s.Load()
-		if err != nil {
-			return fmt.Errorf("could not load notes: %w", err)
+		if listPath != "" {
+			// Query notes from specified path and its parents (excluding cwd)
+			dirs, err := collectPathDirs(listPath, cwd)
+			if err != nil {
+				return err
+			}
+
+			for _, dir := range dirs {
+				s, err := store.New(dir)
+				if err != nil {
+					continue // Skip directories where we can't create a store
+				}
+
+				dirNotes, err := s.Load()
+				if err != nil {
+					continue // Skip directories where we can't load notes
+				}
+
+				notes = append(notes, dirNotes...)
+			}
+		} else {
+			// Default: load from current directory only
+			s, err := store.New(cwd)
+			if err != nil {
+				return fmt.Errorf("could not create store: %w", err)
+			}
+
+			notes, err = s.Load()
+			if err != nil {
+				return fmt.Errorf("could not load notes: %w", err)
+			}
 		}
 
 		// Apply filters
@@ -205,6 +237,58 @@ func isStale(n *note.Note) bool {
 	}
 
 	return false
+}
+
+// collectPathDirs returns directories to search for notes, walking up from targetPath
+// to the project root (or filesystem root), excluding cwd.
+func collectPathDirs(targetPath, cwd string) ([]string, error) {
+	// Make paths absolute for comparison
+	absTarget, err := filepath.Abs(targetPath)
+	if err != nil {
+		return nil, err
+	}
+	absCwd, err := filepath.Abs(cwd)
+	if err != nil {
+		return nil, err
+	}
+
+	// Check if target exists
+	info, err := os.Stat(absTarget)
+	if err != nil {
+		return nil, fmt.Errorf("path does not exist: %s", targetPath)
+	}
+
+	// If target is a file, use its parent directory
+	dir := absTarget
+	if !info.IsDir() {
+		dir = filepath.Dir(absTarget)
+	}
+
+	var dirs []string
+
+	// Walk up to project root or filesystem root
+	for {
+		// Skip if this is the cwd
+		if dir != absCwd {
+			dirs = append(dirs, dir)
+		}
+
+		// Check if we've reached project root (.git directory)
+		gitDir := filepath.Join(dir, ".git")
+		if info, err := os.Stat(gitDir); err == nil && info.IsDir() {
+			break
+		}
+
+		// Move to parent
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			// Reached filesystem root
+			break
+		}
+		dir = parent
+	}
+
+	return dirs, nil
 }
 
 var removeCmd = &cobra.Command{
@@ -389,6 +473,7 @@ func init() {
 	listCmd.Flags().StringVarP(&listFile, "file", "f", "", "Filter by file")
 	listCmd.Flags().StringVarP(&listTag, "tag", "t", "", "Filter by tag")
 	listCmd.Flags().BoolVar(&listStale, "stale", false, "Show only stale notes")
+	listCmd.Flags().StringVarP(&listPath, "path", "p", "", "Query notes from path and its parents (excludes current dir)")
 
 	removeCmd.Flags().BoolVarP(&removeYes, "yes", "y", false, "Skip confirmation prompt")
 
