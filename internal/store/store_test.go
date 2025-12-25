@@ -360,3 +360,206 @@ func TestLoadMigratesOldFormat(t *testing.T) {
 		t.Errorf("expected migrated hash %q, got %q", "oldhash", notes[0].FileHashes["old.go"])
 	}
 }
+
+func TestUpdateContent(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	s, err := New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	n := note.New("original content", nil, nil)
+	originalID := n.ID
+	originalCreatedAt := n.CreatedAt
+
+	if err := s.Save(n); err != nil {
+		t.Fatalf("failed to save note: %v", err)
+	}
+
+	// Update the note
+	n.Content = "updated content"
+	if err := s.Update(n); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+
+	// Verify update
+	loaded, err := s.Load()
+	if err != nil {
+		t.Fatalf("failed to load notes: %v", err)
+	}
+
+	if len(loaded) != 1 {
+		t.Fatalf("expected 1 note, got %d", len(loaded))
+	}
+
+	if loaded[0].Content != "updated content" {
+		t.Errorf("expected content %q, got %q", "updated content", loaded[0].Content)
+	}
+
+	// Verify ID and CreatedAt are preserved
+	if loaded[0].ID != originalID {
+		t.Errorf("ID changed: expected %q, got %q", originalID, loaded[0].ID)
+	}
+
+	if !loaded[0].CreatedAt.Equal(originalCreatedAt) {
+		t.Errorf("CreatedAt changed: expected %v, got %v", originalCreatedAt, loaded[0].CreatedAt)
+	}
+}
+
+func TestUpdateNotFound(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	s, err := New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	n := note.New("test", nil, nil)
+	n.ID = "nonexistent"
+
+	err = s.Update(n)
+	if err == nil {
+		t.Error("expected error for non-existent ID")
+	}
+}
+
+func TestUpdatePreservesOtherNotes(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	s, err := New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	n1 := note.New("first", nil, nil)
+	n2 := note.New("second", nil, nil)
+	n3 := note.New("third", nil, nil)
+
+	if err := s.Save(n1); err != nil {
+		t.Fatalf("failed to save: %v", err)
+	}
+	if err := s.Save(n2); err != nil {
+		t.Fatalf("failed to save: %v", err)
+	}
+	if err := s.Save(n3); err != nil {
+		t.Fatalf("failed to save: %v", err)
+	}
+
+	// Update middle note
+	n2.Content = "updated second"
+	if err := s.Update(n2); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+
+	loaded, err := s.Load()
+	if err != nil {
+		t.Fatalf("failed to load notes: %v", err)
+	}
+
+	if len(loaded) != 3 {
+		t.Fatalf("expected 3 notes, got %d", len(loaded))
+	}
+
+	// Check order and content preserved
+	if loaded[0].Content != "first" {
+		t.Errorf("first note changed: got %q", loaded[0].Content)
+	}
+	if loaded[1].Content != "updated second" {
+		t.Errorf("second note not updated: got %q", loaded[1].Content)
+	}
+	if loaded[2].Content != "third" {
+		t.Errorf("third note changed: got %q", loaded[2].Content)
+	}
+}
+
+func TestUpdateFiles(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	s, err := New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	n := note.New("test", []string{"old.go"}, nil)
+	if err := s.Save(n); err != nil {
+		t.Fatalf("failed to save note: %v", err)
+	}
+
+	n.Files = []string{"new.go", "another.go"}
+	if err := s.Update(n); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+
+	loaded, err := s.Load()
+	if err != nil {
+		t.Fatalf("failed to load notes: %v", err)
+	}
+
+	if len(loaded[0].Files) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(loaded[0].Files))
+	}
+	if loaded[0].Files[0] != "new.go" || loaded[0].Files[1] != "another.go" {
+		t.Errorf("files not updated: got %v", loaded[0].Files)
+	}
+}
+
+func TestUpdateTags(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	s, err := New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	n := note.New("test", nil, []string{"old-tag"})
+	if err := s.Save(n); err != nil {
+		t.Fatalf("failed to save note: %v", err)
+	}
+
+	n.Tags = []string{"new-tag", "another-tag"}
+	if err := s.Update(n); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+
+	loaded, err := s.Load()
+	if err != nil {
+		t.Fatalf("failed to load notes: %v", err)
+	}
+
+	if len(loaded[0].Tags) != 2 {
+		t.Fatalf("expected 2 tags, got %d", len(loaded[0].Tags))
+	}
+	if loaded[0].Tags[0] != "new-tag" || loaded[0].Tags[1] != "another-tag" {
+		t.Errorf("tags not updated: got %v", loaded[0].Tags)
+	}
+}
+
+func TestUpdateFileHashes(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	s, err := New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	n := note.New("test", []string{"file.go"}, nil)
+	n.FileHashes = map[string]string{"file.go": "oldhash"}
+	if err := s.Save(n); err != nil {
+		t.Fatalf("failed to save note: %v", err)
+	}
+
+	n.FileHashes = map[string]string{"file.go": "newhash"}
+	if err := s.Update(n); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+
+	loaded, err := s.Load()
+	if err != nil {
+		t.Fatalf("failed to load notes: %v", err)
+	}
+
+	if loaded[0].FileHashes["file.go"] != "newhash" {
+		t.Errorf("file hash not updated: got %q", loaded[0].FileHashes["file.go"])
+	}
+}

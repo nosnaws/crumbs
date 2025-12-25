@@ -98,6 +98,29 @@ func (s *Store) FindByID(id string) (*note.Note, error) {
 	return nil, fmt.Errorf("note not found: %s", id)
 }
 
+// Update replaces a note by ID with the provided note.
+func (s *Store) Update(n *note.Note) error {
+	notes, err := s.Load()
+	if err != nil {
+		return err
+	}
+
+	found := false
+	for i, existing := range notes {
+		if existing.ID == n.ID {
+			notes[i] = n
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return fmt.Errorf("note not found: %s", n.ID)
+	}
+
+	return s.rewriteNotes(notes)
+}
+
 // Remove deletes a note by ID by rewriting the JSONL file.
 func (s *Store) Remove(id string) error {
 	notes, err := s.Load()

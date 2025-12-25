@@ -197,8 +197,8 @@ cd() {
 - [x] Confirmation prompt
 
 #### `edit` Command
-- [ ] Edit note content
-- [ ] Update file hash on edit
+- [x] Edit note content
+- [x] Update file hash on edit
 
 #### `context` Command
 - [ ] Aggregated context dump

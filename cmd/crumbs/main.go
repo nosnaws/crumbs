@@ -12,13 +12,17 @@ import (
 )
 
 var (
-	addFiles  []string
-	addTags   []string
-	listJSON  bool
-	listFile  string
-	listTag   string
-	listStale bool
-	removeYes bool
+	addFiles    []string
+	addTags     []string
+	listJSON    bool
+	listFile    string
+	listTag     string
+	listStale   bool
+	removeYes   bool
+	editContent string
+	editFiles   []string
+	editTags    []string
+	editRefresh bool
 )
 
 var rootCmd = &cobra.Command{
@@ -268,6 +272,115 @@ func isTTY() bool {
 	return fi.Mode()&os.ModeCharDevice != 0
 }
 
+var editCmd = &cobra.Command{
+	Use:   "edit <id> [content]",
+	Short: "Edit an existing note",
+	Long: `Edit an existing note by ID.
+
+Content can be provided as a positional argument or via --content flag.
+Use -f/--file to replace file associations and -t/--tag to replace tags.
+Use --refresh to update file hashes without changing content.`,
+	Args: cobra.RangeArgs(1, 2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id := args[0]
+
+		cwd, err := os.Getwd()
+		if err != nil {
+			return fmt.Errorf("could not get working directory: %w", err)
+		}
+
+		s, err := store.New(cwd)
+		if err != nil {
+			return fmt.Errorf("could not create store: %w", err)
+		}
+
+		// Find existing note
+		n, err := s.FindByID(id)
+		if err != nil {
+			return fmt.Errorf("could not find note: %w", err)
+		}
+
+		// Determine new content
+		newContent := n.Content
+		if len(args) > 1 {
+			newContent = args[1]
+		}
+		if editContent != "" {
+			newContent = editContent
+		}
+
+		// Determine new files
+		newFiles := n.Files
+		filesChanged := cmd.Flags().Changed("file")
+		if filesChanged {
+			newFiles = editFiles
+		}
+
+		// Determine new tags
+		newTags := n.Tags
+		tagsChanged := cmd.Flags().Changed("tag")
+		if tagsChanged {
+			newTags = editTags
+		}
+
+		// Validate and hash files
+		var fileHashes map[string]string
+		if len(newFiles) > 0 {
+			fileHashes = make(map[string]string)
+			for _, f := range newFiles {
+				if _, err := os.Stat(f); os.IsNotExist(err) {
+					return fmt.Errorf("file does not exist: %s", f)
+				}
+				hash, err := git.GetFileHash(f)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "warning: could not get git hash for %s: %v\n", f, err)
+				} else {
+					fileHashes[f] = hash
+				}
+			}
+		}
+
+		// Check if anything changed
+		contentChanged := newContent != n.Content
+		hashesChanged := !mapsEqual(fileHashes, n.FileHashes)
+
+		if !contentChanged && !filesChanged && !tagsChanged && !editRefresh {
+			fmt.Println("No changes specified")
+			return nil
+		}
+
+		// Apply changes
+		n.Content = newContent
+		n.Files = newFiles
+		n.Tags = newTags
+
+		// Refresh hashes if files changed or --refresh flag
+		if filesChanged || editRefresh || hashesChanged {
+			n.FileHashes = fileHashes
+		}
+
+		if err := s.Update(n); err != nil {
+			return fmt.Errorf("could not update note: %w", err)
+		}
+
+		fmt.Printf("Updated note %s\n", n.ID)
+		return nil
+	},
+}
+
+// mapsEqual compares two string maps for equality
+func mapsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
 func init() {
 	addCmd.Flags().StringSliceVarP(&addFiles, "file", "f", nil, "Associate note with file(s)")
 	addCmd.Flags().StringSliceVarP(&addTags, "tag", "t", nil, "Add tags to the note")
@@ -279,9 +392,15 @@ func init() {
 
 	removeCmd.Flags().BoolVarP(&removeYes, "yes", "y", false, "Skip confirmation prompt")
 
+	editCmd.Flags().StringVar(&editContent, "content", "", "New note content")
+	editCmd.Flags().StringSliceVarP(&editFiles, "file", "f", nil, "Replace file associations")
+	editCmd.Flags().StringSliceVarP(&editTags, "tag", "t", nil, "Replace tags")
+	editCmd.Flags().BoolVar(&editRefresh, "refresh", false, "Refresh file hashes without changing content")
+
 	rootCmd.AddCommand(addCmd)
 	rootCmd.AddCommand(listCmd)
 	rootCmd.AddCommand(removeCmd)
+	rootCmd.AddCommand(editCmd)
 }
 
 func main() {
