@@ -3,6 +3,7 @@ package store
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,6 +71,7 @@ func (s *Store) Load() ([]*note.Note, error) {
 		if err := json.Unmarshal(scanner.Bytes(), &n); err != nil {
 			return nil, err
 		}
+		n.Migrate()
 		notes = append(notes, &n)
 	}
 
@@ -78,6 +80,77 @@ func (s *Store) Load() ([]*note.Note, error) {
 	}
 
 	return notes, nil
+}
+
+// FindByID retrieves a single note by its ID.
+func (s *Store) FindByID(id string) (*note.Note, error) {
+	notes, err := s.Load()
+	if err != nil {
+		return nil, err
+	}
+
+	for _, n := range notes {
+		if n.ID == id {
+			return n, nil
+		}
+	}
+
+	return nil, fmt.Errorf("note not found: %s", id)
+}
+
+// Remove deletes a note by ID by rewriting the JSONL file.
+func (s *Store) Remove(id string) error {
+	notes, err := s.Load()
+	if err != nil {
+		return err
+	}
+
+	var remaining []*note.Note
+	found := false
+	for _, n := range notes {
+		if n.ID == id {
+			found = true
+			continue
+		}
+		remaining = append(remaining, n)
+	}
+
+	if !found {
+		return fmt.Errorf("note not found: %s", id)
+	}
+
+	return s.rewriteNotes(remaining)
+}
+
+// rewriteNotes atomically replaces the notes file with the given notes.
+func (s *Store) rewriteNotes(notes []*note.Note) error {
+	tmpFile := s.notesFile + ".tmp"
+
+	f, err := os.Create(tmpFile)
+	if err != nil {
+		return err
+	}
+
+	for _, n := range notes {
+		data, err := json.Marshal(n)
+		if err != nil {
+			f.Close()
+			os.Remove(tmpFile)
+			return err
+		}
+		if _, err := f.Write(append(data, '\n')); err != nil {
+			f.Close()
+			os.Remove(tmpFile)
+			return err
+		}
+	}
+
+	if err := f.Close(); err != nil {
+		os.Remove(tmpFile)
+		return err
+	}
+
+	return os.Rename(tmpFile, s.notesFile)
 }
 
 func (s *Store) updateGitignore() error {

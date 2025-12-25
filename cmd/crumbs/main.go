@@ -12,9 +12,13 @@ import (
 )
 
 var (
-	addFile string
-	addTags []string
-	listJSON bool
+	addFiles  []string
+	addTags   []string
+	listJSON  bool
+	listFile  string
+	listTag   string
+	listStale bool
+	removeYes bool
 )
 
 var rootCmd = &cobra.Command{
@@ -30,28 +34,29 @@ var addCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		content := args[0]
 
-		var files []string
-		var fileHash string
+		var fileHashes map[string]string
 
-		if addFile != "" {
-			// Validate file exists
-			if _, err := os.Stat(addFile); os.IsNotExist(err) {
-				return fmt.Errorf("file does not exist: %s", addFile)
-			}
-			files = []string{addFile}
+		if len(addFiles) > 0 {
+			fileHashes = make(map[string]string)
+			for _, f := range addFiles {
+				// Validate file exists
+				if _, err := os.Stat(f); os.IsNotExist(err) {
+					return fmt.Errorf("file does not exist: %s", f)
+				}
 
-			// Get git hash
-			hash, err := git.GetFileHash(addFile)
-			if err != nil {
-				// Non-fatal: file might not be in a git repo
-				fmt.Fprintf(os.Stderr, "warning: could not get git hash: %v\n", err)
-			} else {
-				fileHash = hash
+				// Get git hash
+				hash, err := git.GetFileHash(f)
+				if err != nil {
+					// Non-fatal: file might not be in a git repo
+					fmt.Fprintf(os.Stderr, "warning: could not get git hash for %s: %v\n", f, err)
+				} else {
+					fileHashes[f] = hash
+				}
 			}
 		}
 
-		n := note.New(content, files, addTags)
-		n.FileHash = fileHash
+		n := note.New(content, addFiles, addTags)
+		n.FileHashes = fileHashes
 
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -91,6 +96,9 @@ var listCmd = &cobra.Command{
 			return fmt.Errorf("could not load notes: %w", err)
 		}
 
+		// Apply filters
+		notes = filterNotes(notes, listFile, listTag, listStale)
+
 		if len(notes) == 0 {
 			fmt.Println("No notes found")
 			return nil
@@ -114,7 +122,11 @@ var listCmd = &cobra.Command{
 		}
 
 		for _, n := range notes {
-			fmt.Printf("[%s] %s\n", n.ID, n.Content)
+			staleMarker := ""
+			if isStale(n) {
+				staleMarker = " [stale]"
+			}
+			fmt.Printf("[%s]%s %s\n", n.ID, staleMarker, n.Content)
 			if len(n.Files) > 0 {
 				fmt.Printf("       files: %v\n", n.Files)
 			}
@@ -127,14 +139,149 @@ var listCmd = &cobra.Command{
 	},
 }
 
+// filterNotes applies filters to the notes slice
+func filterNotes(notes []*note.Note, fileFilter, tagFilter string, staleOnly bool) []*note.Note {
+	var filtered []*note.Note
+
+	for _, n := range notes {
+		// File filter
+		if fileFilter != "" {
+			found := false
+			for _, f := range n.Files {
+				if f == fileFilter {
+					found = true
+					break
+				}
+			}
+			if !found {
+				continue
+			}
+		}
+
+		// Tag filter
+		if tagFilter != "" {
+			found := false
+			for _, t := range n.Tags {
+				if t == tagFilter {
+					found = true
+					break
+				}
+			}
+			if !found {
+				continue
+			}
+		}
+
+		// Stale filter
+		if staleOnly && !isStale(n) {
+			continue
+		}
+
+		filtered = append(filtered, n)
+	}
+
+	return filtered
+}
+
+// isStale checks if any of a note's associated files have changed
+func isStale(n *note.Note) bool {
+	if n.FileHashes == nil || len(n.FileHashes) == 0 {
+		return false
+	}
+
+	for file, savedHash := range n.FileHashes {
+		currentHash, err := git.GetFileHash(file)
+		if err != nil {
+			// File might not exist anymore or not in git - skip
+			continue
+		}
+		if currentHash != savedHash {
+			return true
+		}
+	}
+
+	return false
+}
+
+var removeCmd = &cobra.Command{
+	Use:   "remove <id>",
+	Short: "Remove a note by ID",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id := args[0]
+
+		cwd, err := os.Getwd()
+		if err != nil {
+			return fmt.Errorf("could not get working directory: %w", err)
+		}
+
+		s, err := store.New(cwd)
+		if err != nil {
+			return fmt.Errorf("could not create store: %w", err)
+		}
+
+		// Find and display the note first
+		n, err := s.FindByID(id)
+		if err != nil {
+			return fmt.Errorf("could not find note: %w", err)
+		}
+
+		// Show note content
+		fmt.Printf("Note to remove:\n")
+		fmt.Printf("  ID: %s\n", n.ID)
+		fmt.Printf("  Content: %s\n", n.Content)
+		if len(n.Files) > 0 {
+			fmt.Printf("  Files: %v\n", n.Files)
+		}
+		if len(n.Tags) > 0 {
+			fmt.Printf("  Tags: %v\n", n.Tags)
+		}
+		fmt.Printf("  Created: %s\n", n.CreatedAt.Format("2006-01-02 15:04:05"))
+
+		// Confirmation
+		if !removeYes && isTTY() {
+			fmt.Print("\nRemove this note? [y/N]: ")
+			var response string
+			fmt.Scanln(&response)
+			if response != "y" && response != "Y" {
+				fmt.Println("Cancelled")
+				return nil
+			}
+		}
+
+		// Perform removal
+		if err := s.Remove(id); err != nil {
+			return fmt.Errorf("could not remove note: %w", err)
+		}
+
+		fmt.Printf("Removed note %s\n", id)
+		return nil
+	},
+}
+
+// isTTY returns true if stdin is a terminal
+func isTTY() bool {
+	fi, err := os.Stdin.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
+}
+
 func init() {
-	addCmd.Flags().StringVarP(&addFile, "file", "f", "", "Associate note with a file")
+	addCmd.Flags().StringSliceVarP(&addFiles, "file", "f", nil, "Associate note with file(s)")
 	addCmd.Flags().StringSliceVarP(&addTags, "tag", "t", nil, "Add tags to the note")
 
 	listCmd.Flags().BoolVar(&listJSON, "json", false, "Output as JSON")
+	listCmd.Flags().StringVarP(&listFile, "file", "f", "", "Filter by file")
+	listCmd.Flags().StringVarP(&listTag, "tag", "t", "", "Filter by tag")
+	listCmd.Flags().BoolVar(&listStale, "stale", false, "Show only stale notes")
+
+	removeCmd.Flags().BoolVarP(&removeYes, "yes", "y", false, "Skip confirmation prompt")
 
 	rootCmd.AddCommand(addCmd)
 	rootCmd.AddCommand(listCmd)
+	rootCmd.AddCommand(removeCmd)
 }
 
 func main() {

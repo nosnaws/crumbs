@@ -21,7 +21,7 @@ go install github.com/nosnaws/crumbs/cmd/crumbs
 
 ## Architecture
 
-**CLI Layer** (`cmd/crumbs/main.go`): Cobra-based CLI with `add` and `list` commands. Handles flag parsing, user output, and orchestrates the internal packages.
+**CLI Layer** (`cmd/crumbs/main.go`): Cobra-based CLI with `add`, `list`, and `remove` commands. Handles flag parsing, user output, and orchestrates the internal packages.
 
 **Internal Packages** (`internal/`):
 - `note`: Note struct with 8-char hex IDs, JSON serialization, and `New()` constructor
@@ -37,7 +37,10 @@ Use `crumbs` for persistent notes and context. Use it to remember important info
 ### Reading Context
 At the start of a task, check for existing notes:
 ```bash
-crumbs list --json
+crumbs list --json          # All notes as JSON
+crumbs list -f src/auth.go  # Filter by file
+crumbs list -t todo         # Filter by tag
+crumbs list --stale         # Show stale notes (file changed since note was created)
 ```
 
 ### Writing Notes
@@ -49,10 +52,20 @@ crumbs add "API rate limits are 100 req/min per user"
 # File-specific note (tracks file changes)
 crumbs add -f src/auth.go "Token refresh has race condition under load"
 
+# Multiple files
+crumbs add -f src/auth.go -f src/session.go "These files share auth state"
+
 # Categorized note
 crumbs add -t gotcha "Database migrations must run before deploying"
 crumbs add -t todo "Add input validation to user endpoints"
 crumbs add -t decision "Using UUIDs instead of auto-increment IDs"
+```
+
+### Removing Notes
+When a note is no longer relevant:
+```bash
+crumbs remove <id>      # Interactive confirmation
+crumbs remove <id> -y   # Skip confirmation
 ```
 
 ### When to Write Notes

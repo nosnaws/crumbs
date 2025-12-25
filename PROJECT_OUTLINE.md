@@ -99,15 +99,15 @@ Notes include their scope for clarity:
   "files": ["optional/path/to/file.go"],
   "tags": ["todo", "gotcha"],
   "created_at": "2024-01-15T10:30:00Z",
-  "file_hash": "def456"
+  "file_hashes": {"optional/path/to/file.go": "abc123def456..."}
 }
 ```
 
 ## Staleness Detection
 
-A note is considered stale when its associated file's current git hash differs from the stored `file_hash`. Only file-associated notes can become stale.
+A note is considered stale when any of its associated files' current git hash differs from the stored hash in `file_hashes`. Only file-associated notes can become stale.
 
-The `crumbs check` command surfaces stale notes. Editing a note updates its `file_hash` to the current state.
+The `crumbs check` command surfaces stale notes. Editing a note updates its `file_hashes` to the current state.
 
 ## Use Cases
 
@@ -183,9 +183,9 @@ cd() {
 #### `list` Command
 - [x] Human-readable output
 - [x] JSON output (`--json`)
-- [ ] Filter by file (`-f`)
-- [ ] Filter by tag (`-t`)
-- [ ] Show stale notes only (`--stale`)
+- [x] Filter by file (`-f`)
+- [x] Filter by tag (`-t`)
+- [x] Show stale notes only (`--stale`)
 
 #### `check` Command
 - [ ] Detect stale notes (file hash changed)
@@ -193,8 +193,8 @@ cd() {
 - [ ] `--quiet` flag for hooks
 
 #### `remove` Command
-- [ ] Delete note by ID
-- [ ] Confirmation prompt
+- [x] Delete note by ID
+- [x] Confirmation prompt
 
 #### `edit` Command
 - [ ] Edit note content
@@ -208,7 +208,7 @@ cd() {
 ### Git Integration
 - [x] `git hash-object` for file hashing
 - [x] Non-blocking (works outside git repos)
-- [ ] Staleness detection in `list` and `check`
+- [x] Staleness detection in `list` (with `--stale` filter)
 
 ### Directory Hierarchy
 - [x] Current directory scope (default)
@@ -222,4 +222,4 @@ cd() {
 - [x] Basic human-readable format
 - [x] JSON array output (compact objects)
 - [ ] Colored terminal output
-- [ ] Stale note indicators
+- [x] Stale note indicators
