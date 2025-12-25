@@ -13,18 +13,19 @@ import (
 )
 
 var (
-	addFiles    []string
-	addTags     []string
-	listJSON    bool
-	listFile    string
-	listTag     string
-	listStale   bool
-	listPath    string
-	removeYes   bool
-	editContent string
-	editFiles   []string
-	editTags    []string
-	editRefresh bool
+	addFiles      []string
+	addTags       []string
+	listJSON      bool
+	listFile      string
+	listTag       string
+	listStale     bool
+	listPath      string
+	listRecursive bool
+	removeYes     bool
+	editContent   string
+	editFiles     []string
+	editTags      []string
+	editRefresh   bool
 )
 
 var rootCmd = &cobra.Command{
@@ -88,10 +89,16 @@ var listCmd = &cobra.Command{
 	Short: "List notes",
 	Long: `List notes from the current directory or a specified path.
 
-Use --path to query notes from a different directory and its parents,
-excluding the current directory. This is useful for checking notes
-about a specific area of the codebase.`,
+Use --path to query notes from a path and its ancestors (walking up to project root).
+Use --recursive to include notes from all subdirectories.
+
+These flags are mutually exclusive.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		// Check mutual exclusivity
+		if listPath != "" && listRecursive {
+			return fmt.Errorf("--path and --recursive are mutually exclusive")
+		}
+
 		cwd, err := os.Getwd()
 		if err != nil {
 			return fmt.Errorf("could not get working directory: %w", err)
@@ -100,7 +107,7 @@ about a specific area of the codebase.`,
 		var notes []*note.Note
 
 		if listPath != "" {
-			// Query notes from specified path and its parents (excluding cwd)
+			// Query notes from specified path and its ancestors
 			dirs, err := collectPathDirs(listPath, cwd)
 			if err != nil {
 				return err
@@ -115,6 +122,26 @@ about a specific area of the codebase.`,
 				dirNotes, err := s.Load()
 				if err != nil {
 					continue // Skip directories where we can't load notes
+				}
+
+				notes = append(notes, dirNotes...)
+			}
+		} else if listRecursive {
+			// Query notes from cwd and all subdirectories
+			dirs, err := collectRecursiveDirs(cwd)
+			if err != nil {
+				return err
+			}
+
+			for _, dir := range dirs {
+				s, err := store.New(dir)
+				if err != nil {
+					continue
+				}
+
+				dirNotes, err := s.Load()
+				if err != nil {
+					continue
 				}
 
 				notes = append(notes, dirNotes...)
@@ -240,17 +267,14 @@ func isStale(n *note.Note) bool {
 }
 
 // collectPathDirs returns directories to search for notes, walking up from targetPath
-// to the project root (or filesystem root), excluding cwd.
+// to the project root (or filesystem root).
 func collectPathDirs(targetPath, cwd string) ([]string, error) {
-	// Make paths absolute for comparison
+	// Make path absolute
 	absTarget, err := filepath.Abs(targetPath)
 	if err != nil {
 		return nil, err
 	}
-	absCwd, err := filepath.Abs(cwd)
-	if err != nil {
-		return nil, err
-	}
+	_ = cwd // cwd parameter kept for API compatibility
 
 	// Check if target exists
 	info, err := os.Stat(absTarget)
@@ -268,10 +292,7 @@ func collectPathDirs(targetPath, cwd string) ([]string, error) {
 
 	// Walk up to project root or filesystem root
 	for {
-		// Skip if this is the cwd
-		if dir != absCwd {
-			dirs = append(dirs, dir)
-		}
+		dirs = append(dirs, dir)
 
 		// Check if we've reached project root (.git directory)
 		gitDir := filepath.Join(dir, ".git")
@@ -286,6 +307,39 @@ func collectPathDirs(targetPath, cwd string) ([]string, error) {
 			break
 		}
 		dir = parent
+	}
+
+	return dirs, nil
+}
+
+// collectRecursiveDirs walks down from startDir and returns all directories
+// that contain .crumbs/notes.jsonl files.
+func collectRecursiveDirs(startDir string) ([]string, error) {
+	absStart, err := filepath.Abs(startDir)
+	if err != nil {
+		return nil, err
+	}
+
+	var dirs []string
+
+	err = filepath.Walk(absStart, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil // Skip directories we can't read
+		}
+
+		// Check if this directory has a .crumbs/notes.jsonl
+		if info.IsDir() {
+			notesFile := filepath.Join(path, ".crumbs", "notes.jsonl")
+			if _, err := os.Stat(notesFile); err == nil {
+				dirs = append(dirs, path)
+			}
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return nil, err
 	}
 
 	return dirs, nil
@@ -473,7 +527,8 @@ func init() {
 	listCmd.Flags().StringVarP(&listFile, "file", "f", "", "Filter by file")
 	listCmd.Flags().StringVarP(&listTag, "tag", "t", "", "Filter by tag")
 	listCmd.Flags().BoolVar(&listStale, "stale", false, "Show only stale notes")
-	listCmd.Flags().StringVarP(&listPath, "path", "p", "", "Query notes from path and its parents (excludes current dir)")
+	listCmd.Flags().StringVarP(&listPath, "path", "p", "", "Query notes from path and its ancestors")
+	listCmd.Flags().BoolVarP(&listRecursive, "recursive", "r", false, "Include notes from subdirectories")
 
 	removeCmd.Flags().BoolVarP(&removeYes, "yes", "y", false, "Skip confirmation prompt")
 

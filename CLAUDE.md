@@ -39,10 +39,11 @@ At the start of a task, check for existing notes:
 ```bash
 crumbs list                      # All notes from current directory
 crumbs list --json               # All notes as JSON
+crumbs list -r                   # All notes from cwd and subdirectories
 crumbs list -f src/auth.go       # Filter by file
 crumbs list -t todo              # Filter by tag
 crumbs list --stale              # Show stale notes (file changed since note was created)
-crumbs list --path src/auth      # Notes from src/auth and its parents (excludes cwd)
+crumbs list --path src/auth      # Notes from src/auth and its ancestors
 ```
 
 ### Writing Notes

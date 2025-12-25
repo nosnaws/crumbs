@@ -65,10 +65,34 @@ crumbs add -f cmd/server/main.go -t critical "Server startup order matters"
 
 ### `crumbs list`
 
-List all notes in the current directory's crumbs store.
+List notes from the current directory or explore notes across the project.
 
 **Flags:**
-- `--json` - Output as a JSON array (one object per line for readability)
+- `-r, --recursive` - Include notes from all subdirectories
+- `-p, --path <path>` - Query notes from a path and its ancestors (up to project root)
+- `-f, --file <path>` - Filter by associated file
+- `-t, --tag <tag>` - Filter by tag
+- `--stale` - Show only stale notes (associated file has changed)
+- `--json` - Output as JSON array
+
+**Examples:**
+
+```bash
+# Notes from current directory only
+crumbs list
+
+# All notes in project (recursive)
+crumbs list -r
+
+# Context for a specific path (walks up to project root)
+crumbs list --path src/auth/oauth.go
+
+# Filter by tag
+crumbs list -t todo
+
+# Combine filters
+crumbs list -r -t critical --json
+```
 
 **Human-readable output:**
 
