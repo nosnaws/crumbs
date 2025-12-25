@@ -191,35 +191,49 @@ Add the following to your `CLAUDE.md`, `AGENTS.md`, or agent system prompt to en
 ````markdown
 ## Crumbs - Persistent Notes
 
-This project uses `crumbs` for persistent notes and context. Use it to remember important information across sessions.
+This project uses `crumbs` for persistent notes. Always check for notes and leave notes for future sessions.
 
-### Reading Context
-At the start of a task, check for existing notes:
+### Before Starting Work
+Read all existing notes:
 ```bash
-crumbs list --json
+crumbs list -r --json
 ```
 
-### Writing Notes
-When you discover something important about the codebase, save it:
+### When Reading Files
+Check for context about files you're working with:
 ```bash
-# General insight
-crumbs add "API rate limits are 100 req/min per user"
-
-# File-specific note (tracks file changes)
-crumbs add -f src/auth.go "Token refresh has race condition under load"
-
-# Categorized note
-crumbs add -t gotcha "Database migrations must run before deploying"
-crumbs add -t todo "Add input validation to user endpoints"
-crumbs add -t decision "Using UUIDs instead of auto-increment IDs"
+crumbs list --path src/auth/handler.go --json
 ```
 
-### When to Write Notes
-- Discovered a non-obvious behavior or gotcha
-- Found a bug or potential issue
-- Made an architectural decision
-- Learned something that would help future sessions
-- Encountered a pattern that should be followed
+### After Completing a Task
+Consider what you learned. Should you:
+- **Add a note** about something non-obvious or important?
+- **Update a note** that's now outdated or incomplete?
+- **Remove a note** that's no longer relevant?
+
+```bash
+crumbs add -t quirk -f src/auth.go "Token refresh silently fails if cache is cold"
+crumbs edit <id> --refresh           # Update file hashes if content changed
+crumbs remove <id>                   # Remove obsolete notes
+```
+
+### Tags
+Use tags to categorize notes. Core tags:
+
+| Tag | Meaning |
+|-----|---------|
+| `important` | Critical context—always read this |
+| `todo` | Work that needs to be done |
+| `quirk` | Unexpected behavior, edge cases, hard-to-debug issues |
+
+Add your own tags as needed (e.g., `decision`, `perf`, `security`).
+
+### Examples
+```bash
+crumbs add -t important "All API responses must include request-id header"
+crumbs add -t todo -f src/api.go "Add retry logic for transient failures"
+crumbs add -t quirk "Database returns null for empty arrays, not []"
+```
 ````
 
 ---
